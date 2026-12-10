@@ -1,0 +1,47 @@
+name: Build Windows executable
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Run tests
+        run: cargo test --release
+      - name: Build release executable
+        run: cargo build --release
+      - name: Stage release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/gpsntp.exe dist/
+          Copy-Item README.md, LICENSE, gpsntp.ini.example dist/
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpsntp-windows-x64
+          path: dist/
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/gpsntp.exe
+            dist/README.md
+            dist/LICENSE
+            dist/gpsntp.ini.example
+          generate_release_notes: true
