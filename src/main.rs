@@ -23,7 +23,7 @@ baud=9600
 [ntp]
 bind=0.0.0.0
 port=11123
-max_age_seconds=3
+max_age_seconds=10
 
 [logging]
 level=info
@@ -73,8 +73,8 @@ fn parse_ini(path: &Path) -> Result<Config, String> {
     let baud = get("serial.baud", "9600").parse().map_err(|_| "serial.baud must be an integer".to_string())?;
     let ntp_port: u16 = get("ntp.port", "11123").parse().map_err(|_| "ntp.port must be between 1 and 65535".to_string())?;
     if ntp_port == 0 { return Err("ntp.port cannot be 0".into()); }
-    let max_age: u64 = get("ntp.max_age_seconds", "3").parse().map_err(|_| "ntp.max_age_seconds must be an integer".to_string())?;
-    if !(1..=30).contains(&max_age) { return Err("ntp.max_age_seconds must be 1..30".into()); }
+    let max_age: u64 = get("ntp.max_age_seconds", "10").parse().map_err(|_| "ntp.max_age_seconds must be an integer".to_string())?;
+    if !(1..=60).contains(&max_age) { return Err("ntp.max_age_seconds must be 1..60".into()); }
     Ok(Config {
         com_port: get("serial.port", "COM3").to_string(), baud,
         bind: get("ntp.bind", "0.0.0.0").to_string(), ntp_port,
@@ -415,11 +415,32 @@ fn option_value<'a>(args: &'a [String], option: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
+fn print_usage() {
+    println!("GPSNTP - GPS-backed NTP server for Windows by Filip Jonckers (ON4FF)");
+    println!();
+    println!("Usage:");
+    println!("  gpsntp.exe                 Run the Windows service dispatcher (service mode)");
+    println!("  gpsntp.exe --console       Run interactively for testing");
+    println!("  gpsntp.exe --install [--com-port COM5] [--udp-port 11123]  Install and start service (Administrator)");
+    println!("  gpsntp.exe --uninstall    Stop and remove the Windows service (Administrator)");
+    println!("  gpsntp.exe --start        Start the installed service (Administrator)");
+    println!("  gpsntp.exe --stop         Stop the installed service (Administrator)");
+    println!("  gpsntp.exe --status       Display Windows service status");
+    println!("  gpsntp.exe --config PATH  Use a custom INI file in console mode");
+    println!();
+    println!("Install options:");
+    println!("  --com-port COM5          Set GPS serial port in the installed INI file");
+    println!("  --udp-port 11123         Set NTP UDP port (default: 11123)");
+    println!();
+    println!(r"Default install directory: C:\ProgramData\GPSNTP");
+    println!("Default NTP endpoint: UDP 0.0.0.0:11123");
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let has = |option: &str| args.iter().any(|a| a == option);
     if has("--help") || has("-h") {
-        println!("GPSNTP - GPS-backed NTP server for Windows\n\nUsage:\n  gpsntp.exe                 Run the Windows service dispatcher (service mode)\n  gpsntp.exe --console       Run interactively for testing\n  gpsntp.exe --install [--com-port COM5] [--udp-port 11123]  Install and start service (Administrator)\n  gpsntp.exe --uninstall    Stop and remove the Windows service (Administrator)\n  gpsntp.exe --start        Start the installed service (Administrator)\n  gpsntp.exe --stop         Stop the installed service (Administrator)\n  gpsntp.exe --status       Display Windows service status\n  gpsntp.exe --config PATH  Use a custom INI file in console mode\n\nInstall options:\n  --com-port COM5          Set GPS serial port in the installed INI file\n  --udp-port 11123         Set NTP UDP port (default: 11123)\n\nDefault install directory: C:\\ProgramData\\GPSNTP\nDefault NTP endpoint: UDP 0.0.0.0:11123");
+        print_usage();
         return;
     }
     #[cfg(windows)] {
