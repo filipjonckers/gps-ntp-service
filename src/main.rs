@@ -69,17 +69,17 @@ fn parse_ini(path: &Path) -> Result<Config, String> {
         if line.starts_with('[') && line.ends_with(']') { section = line[1..line.len()-1].trim().to_ascii_lowercase(); continue; }
         if let Some((k, v)) = line.split_once('=') { values.insert(format!("{}.{}", section, k.trim().to_ascii_lowercase()), v.trim().to_string()); }
     }
-    let get = |key: &str, default: &str| values.get(key).map(String::as_str).unwrap_or(default);
-    let baud = get("serial.baud", "9600").parse().map_err(|_| "serial.baud must be an integer".to_string())?;
-    let ntp_port: u16 = get("ntp.port", "11123").parse().map_err(|_| "ntp.port must be between 1 and 65535".to_string())?;
+    let get = |key: &str| values.get(key).map(String::as_str);
+    let baud = get("serial.baud").unwrap_or("9600").parse().map_err(|_| "serial.baud must be an integer".to_string())?;
+    let ntp_port: u16 = get("ntp.port").unwrap_or("11123").parse().map_err(|_| "ntp.port must be between 1 and 65535".to_string())?;
     if ntp_port == 0 { return Err("ntp.port cannot be 0".into()); }
-    let max_age: u64 = get("ntp.max_age_seconds", "10").parse().map_err(|_| "ntp.max_age_seconds must be an integer".to_string())?;
+    let max_age: u64 = get("ntp.max_age_seconds").unwrap_or("10").parse().map_err(|_| "ntp.max_age_seconds must be an integer".to_string())?;
     if !(1..=60).contains(&max_age) { return Err("ntp.max_age_seconds must be 1..60".into()); }
     Ok(Config {
-        com_port: get("serial.port", "COM3").to_string(), baud,
-        bind: get("ntp.bind", "0.0.0.0").to_string(), ntp_port,
+        com_port: get("serial.port").unwrap_or("COM3").to_string(), baud,
+        bind: get("ntp.bind").unwrap_or("0.0.0.0").to_string(), ntp_port,
         max_age: Duration::from_secs(max_age),
-        log_file: PathBuf::from(get("logging.file", "gpsntp.log")),
+        log_file: PathBuf::from(get("logging.file").unwrap_or("gpsntp.log")),
     })
 }
 
@@ -309,7 +309,6 @@ mod service_management {
         }
         if current_section.eq_ignore_ascii_case(section) && !found_key {
             output.push(format!("{}={}", key, value));
-            found_key = true;
         }
         if !found_section {
             if !output.is_empty() && !output.last().is_some_and(|line| line.is_empty()) { output.push(String::new()); }
