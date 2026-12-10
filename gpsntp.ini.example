@@ -3,7 +3,8 @@
 
 [serial]
 ; Windows COM port assigned to the GPS receiver.
-port=COM3 ; Change this to the COM port assigned to your GPS receiver
+; Change this to the COM port assigned to your GPS receiver
+port=COM3
 baud=9600
 
 [ntp]
