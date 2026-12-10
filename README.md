@@ -1,5 +1,11 @@
 # GPSNTP
 
+[![made-with-rust](https://img.shields.io/badge/Made%20with-Rust-e61d7e.svg)](https://www.python.org/)
+[![GitHub license](https://img.shields.io/github/license/filipjonckers/gps-ntp-service)](https://github.com/filipjonckers/gps-ntp-service/blob/master/LICENSE)
+[![Maintenance](https://img.shields.io/badge/Maintained%3F-yes-green.svg)](https://GitHub.com/Naereen/StrapDown.js/graphs/commit-activity)
+[![GitHub contributors](https://img.shields.io/github/contributors/filipjonckers/gps-ntp-service)](https://github.com/filipjonckers/gps-ntp-service/graphs/contributors)
+
+
 **A GPS-only NTP server for Windows, written in Rust.** GPSNTP reads UTC time from an NMEA GPS receiver connected over a serial/USB COM port and serves that time to NTP clients on your local network.
 
 - Native Windows service (automatic start at boot)
