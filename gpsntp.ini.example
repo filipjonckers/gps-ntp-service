@@ -1,0 +1,20 @@
+; GPSNTP configuration
+; GPS-only NTP server. The Windows system clock is never used as a fallback.
+
+[serial]
+; Windows COM port assigned to the GPS receiver.
+port=COM3 ; Change this to the COM port assigned to your GPS receiver
+baud=9600
+
+[ntp]
+; Network interface to listen on. 0.0.0.0 listens on all IPv4 interfaces.
+bind=0.0.0.0
+; UDP port used by NTP clients.
+port=11123
+; Do not answer requests when the most recent valid GPS sentence is older than this.
+max_age_seconds=3
+
+[logging]
+level=info
+; Relative paths are stored under C:\ProgramData\GPSNTP.
+file=gpsntp.log

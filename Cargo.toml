@@ -1,0 +1,22 @@
+[package]
+name = "gpsntp"
+version = "0.1.0"
+edition = "2021"
+description = "GPS-backed NTP server for Windows"
+license = "MIT"
+repository = "https://github.com/your-github-username/gpsntp"
+readme = "README.md"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+serialport = { version = "4", default-features = false }
+ctrlc = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
