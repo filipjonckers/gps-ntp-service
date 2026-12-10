@@ -20,6 +20,12 @@
 
 > **Accuracy note:** NMEA over USB does not provide the same timing accuracy as a GPS receiver with a hardware PPS output. Stratum 1 describes the GPS reference, not a guarantee of millisecond accuracy. The server advertises a conservative root dispersion to avoid implying precision that a typical USB/NMEA receiver cannot provide.
 
+## Download
+
+Download the latest Windows release:
+
+[Download GPSNTP for Windows](../../releases/latest)
+
 ## Quick start
 
 1. Download `gpsntp.exe` from the latest GitHub Release.
