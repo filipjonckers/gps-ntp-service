@@ -250,6 +250,14 @@ fn parse_rmc(line: &str) -> Option<NaiveDateTime> {
     NaiveDate::from_ymd_opt(year, month, day)?.and_hms_nano_opt(hour, minute, second, nanos)
 }
 
+/// Number of satellites used (field 7) from a checksum-verified GGA sentence; diagnostic only.
+fn gga_satellites_used(line: &str) -> Option<u32> {
+    let body = line.get(1..)?.split('*').next()?;
+    let mut fields = body.split(',');
+    if !fields.next()?.ends_with("GGA") { return None; }
+    fields.nth(6)?.parse().ok()
+}
+
 fn sentence_id(line: &str) -> &str {
     line.get(1..).and_then(|s| s.split([',', '*']).next()).unwrap_or("?")
 }
@@ -344,6 +352,8 @@ struct Session<'a> {
     ever_served: bool,
     no_fix_reported: bool,
     date_warned: bool,
+    /// Satellites used in the position solution, from the latest GGA sentence.
+    sats_used: Option<u32>,
 }
 
 impl<'a> Session<'a> {
@@ -353,7 +363,7 @@ impl<'a> Session<'a> {
             stats: SessionStats::default(),
             last_utc: None, last_accept: None, last_valid_nmea: None,
             saw_valid_nmea: false, serving: false, ever_served: false,
-            no_fix_reported: false, date_warned: false,
+            no_fix_reported: false, date_warned: false, sats_used: None,
         }
     }
 
@@ -373,6 +383,7 @@ impl<'a> Session<'a> {
             self.saw_valid_nmea = true;
             self.log("INFO", &format!("Receiving valid NMEA data from the GPS receiver (first sentence: {})", sentence_id(line)));
         }
+        if let Some(n) = gga_satellites_used(line) { self.sats_used = Some(n); }
         if is_void_rmc(line) {
             self.on_void();
         } else if let Some(utc) = parse_rmc(line) {
@@ -459,20 +470,24 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// Compact one-line status (fits an 80-column console together with the time prefix), e.g.
+    /// `COM3 | RMC 0A/124V | fix none | sats 0 | NTP off | req 0/0` (fix: none, wait = priming, ok = serving)
     fn status_line(&self) -> String {
-        let gps_time = if self.serving {
+        let fix = if self.serving { "ok" } else if self.last_utc.is_some() { "wait" } else { "none" };
+        let mut s = format!("{} | RMC {}A/{}V | fix {}", self.cfg.com_port, self.stats.rmc_active, self.stats.rmc_void, fix);
+        if let Some(n) = self.sats_used { s.push_str(&format!(" | sats {n}")); }
+        s.push_str(&format!(
+            " | NTP {} | req {}/{}",
+            if self.serving { "on" } else { "off" },
+            self.shared.ntp_served.load(Ordering::Relaxed), self.shared.ntp_ignored.load(Ordering::Relaxed)));
+        if self.stats.bad_checksum > 0 { s.push_str(&format!(" | bad {}", self.stats.bad_checksum)); }
+        if self.serving {
             let gps = self.shared.clock.lock().ok().and_then(|g| g.clone());
-            gps.and_then(|g| gps_time_at(&g, Instant::now()))
-                .map(|t| format!("{} UTC", t.format("%Y-%m-%d %H:%M:%S")))
-                .unwrap_or_else(|| "n/a".to_string())
-        } else { "n/a".to_string() };
-        let fix = if self.serving { "valid" } else if self.last_utc.is_some() { "acquiring" } else { "none" };
-        format!(
-            "Status: {} open | rx {} bytes, {} lines, {} bad checksum | RMC active {}, void {} | fix: {} | serving NTP: {} | GPS time: {} | NTP answered {}, ignored {}",
-            self.cfg.com_port, self.stats.bytes, self.stats.lines, self.stats.bad_checksum,
-            self.stats.rmc_active, self.stats.rmc_void, fix,
-            if self.serving { "YES" } else { "NO" }, gps_time,
-            self.shared.ntp_served.load(Ordering::Relaxed), self.shared.ntp_ignored.load(Ordering::Relaxed))
+            if let Some(t) = gps.and_then(|g| gps_time_at(&g, Instant::now())) {
+                s.push_str(&format!(" | {}Z", t.format("%H:%M:%S")));
+            }
+        }
+        s
     }
 }
 
@@ -1116,6 +1131,37 @@ mod tests {
         assert!(!nmea_checksum_ok("$GPRMC,1*Z"));
         assert!(parse_rmc(&nmea("GPRMC,12é519,A,,,,,,,230394,,")).is_none());
         assert!(parse_rmc(&nmea("GPRMC,123519,A,,,,,,,23é394,,")).is_none());
+    }
+
+    #[test]
+    fn reads_satellites_used_from_gga() {
+        assert_eq!(gga_satellites_used("$GPGGA,214751.00,,,,,0,00,99.99,,,,,,*62"), Some(0));
+        assert_eq!(gga_satellites_used("$GNGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"), Some(8));
+        assert_eq!(gga_satellites_used("$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A"), None);
+    }
+
+    #[test]
+    fn status_line_is_short_enough_for_80_columns() {
+        let cfg = test_config();
+        let shared = Shared::default();
+        let mut session = Session::new(&cfg, &shared);
+        session.stats.rmc_void = 124;
+        session.sats_used = Some(0);
+        let no_fix = session.status_line();
+        assert_eq!(no_fix, "COM1 | RMC 0A/124V | fix none | sats 0 | NTP off | req 0/0");
+        // Typical running line (the console prefix "HH:MM:SS " takes 9 more columns).
+        session.serving = true;
+        session.stats.rmc_active = 600;
+        session.stats.rmc_void = 4;
+        session.sats_used = Some(8);
+        set_clock(&shared, Some(GpsClock { utc_at_sample: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap().and_hms_opt(21, 47, 55).unwrap(), sampled_at: Instant::now() }));
+        let typical = session.status_line();
+        assert!(typical.len() + 9 <= 80, "{typical}");
+        // Extreme counters plus checksum errors still stay on one line of a 100-column window.
+        session.stats.rmc_active = 99_999;
+        session.stats.bad_checksum = 12;
+        let worst = session.status_line();
+        assert!(worst.len() + 9 <= 100, "{worst}");
     }
 
     #[test]
