@@ -70,8 +70,12 @@ Run these commands from an elevated terminal where indicated. The executable can
 | `gpsntp.exe --start` | Start the installed service (Administrator) |
 | `gpsntp.exe --stop` | Stop the installed service (Administrator) |
 | `gpsntp.exe --status` | Show Windows service status |
-| `gpsntp.exe --console` | Run interactively for diagnostics; Ctrl+C stops it |
+| `gpsntp.exe --list-ports` | List the detected serial (COM) ports with their USB descriptions |
+| `gpsntp.exe --console` | Run interactively for diagnostics: shows port open/lost events, GPS fix changes and a status line every 10 s; Ctrl+C stops it |
+| `gpsntp.exe --console --verbose` | Same, and also prints every raw NMEA sentence and every NTP request |
 | `gpsntp.exe --console --config C:\path\gpsntp.ini` | Run interactively with a custom INI file |
+
+Stop the installed service (`gpsntp.exe --stop`) before using `--console`: the service holds the COM port and the NTP UDP port, so a second instance cannot open them.
 
 **Uninstall does not delete user data.** The configuration and log file remain in `C:\ProgramData\GPSNTP` so that reinstalling does not lose settings. Remove that directory manually only if you also want to delete those files.
 
@@ -143,7 +147,10 @@ file=gpsntp.log
 | `ntp.bind` | `0.0.0.0` | IPv4 address to bind; `0.0.0.0` listens on all interfaces |
 | `ntp.port` | `11123` | NTP UDP port |
 | `ntp.max_age_seconds` | `3` | Maximum age of the last accepted GPS sentence (1–30 seconds) |
+| `logging.level` | `info` | Log file detail: `error`, `warn`, `info` or `debug` (`--console` always shows everything) |
 | `logging.file` | `gpsntp.log` | Log filename; relative paths are resolved under the ProgramData directory |
+
+The INI file may be saved as UTF-8 (with or without BOM) or UTF-16, so Notepad and PowerShell edits are read correctly. `serial.port` accepts `COM5` as well as `\\.\COM5`.
 
 After editing the INI file, restart the service. Allow inbound UDP traffic on the configured port in Windows Defender Firewall if clients on other computers need to connect. Example elevated PowerShell command:
 
@@ -161,6 +168,8 @@ Remove-NetFirewallRule -DisplayName "GPSNTP (UDP 11123)"
 
 GPSNTP currently uses valid NMEA RMC sentences. It verifies the NMEA checksum and requires an active (`A`) RMC status. It also requires consecutive, plausible time samples before it starts serving. A void (`V`) RMC sentence clears the accepted time. If the COM port disconnects, time data becomes stale, or the GPS receiver stops providing valid data, GPSNTP stops answering NTP requests. It does not serve the last known time, Windows time, or internet time as a fallback.
 
+A receiver that reports a date before 2020 (typical for firmware affected by the GPS week-number rollover) is treated as having no valid time, and an RMC sentence whose mode indicator is `N` is treated like a void sentence.
+
 The default freshness limit is three seconds. Choose a value appropriate for the receiver's NMEA update rate. A receiver configured to emit RMC less frequently than once every three seconds will need a larger value.
 
 ## NetTime and other NTP clients
@@ -174,7 +183,12 @@ NTP normally uses UDP port 123, but clients that support a custom server port ca
 - Log file: `C:\ProgramData\GPSNTP\gpsntp.log`
 - Service status: `C:\ProgramData\GPSNTP\gpsntp.exe --status` or `services.msc`
 - Confirm the receiver's COM port and baud rate in Device Manager.
-- Run `gpsntp.exe --console` from an elevated terminal to see whether the serial port opens and whether GPS time is accepted.
+- Run `gpsntp.exe --list-ports` to see which COM port Windows assigned to the receiver. Windows can give the same dongle a different COM number when it is moved to another USB port.
+- Stop the service, then run `gpsntp.exe --console` from an elevated terminal. It reports when the serial port opens or cannot be opened (with the reason and the detected ports), when valid NMEA arrives, when the GPS fix is acquired or lost, and when NTP requests are ignored. Typical messages:
+  - `Cannot open GPS serial port ... access denied`: another program (PuTTY, the service) holds the port.
+  - `Port ... is open but no data has been received`: receiver not sending, wrong port, or the device needs DTR (GPSNTP asserts DTR and RTS automatically).
+  - `Receiving data ... but no valid NMEA sentence`: wrong baud rate.
+  - `GPS receiver reports no fix yet`: NMEA flows but the receiver has no satellite fix (try a spot with sky view).
 - Check Windows Defender Firewall and confirm clients use UDP port `11123`.
 - Use [Wireshark](https://www.wireshark.org) with `udp.port == 11123` to inspect NTP traffic.
 
